@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#17251e">
+<title>IMPERIUM – Prototipo giocabile 0.3</title>
+<style>
+:root{--gold:#d8b36a;--panel:rgba(18,29,25,.94);--line:rgba(231,205,151,.25);--txt:#f5edda}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#17251e;color:var(--txt);font-family:system-ui,-apple-system,Segoe UI,sans-serif;touch-action:none}
+#renderCanvas{width:100%;height:100%;display:block;touch-action:none}
+#top{position:absolute;top:env(safe-area-inset-top,8px);left:8px;right:8px;display:flex;gap:6px;align-items:center;justify-content:space-between;pointer-events:none}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:7px 9px;font-size:12px;box-shadow:0 3px 14px #0005;white-space:nowrap}.stat b{color:var(--gold);font-size:13px}
+#brand{position:absolute;top:58px;left:10px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:12px;pointer-events:none}
+#bottom{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 8px);background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:9px;box-shadow:0 5px 25px #0008}
+#tools{display:flex;gap:6px;overflow-x:auto;padding-bottom:7px;scrollbar-width:none}#tools::-webkit-scrollbar{display:none}
+button{color:var(--txt);background:#34463b;border:1px solid var(--line);border-radius:10px;padding:10px 11px;font-size:12px;font-weight:650;white-space:nowrap;touch-action:manipulation}
+button.active{background:#806333;border-color:var(--gold);color:#fff7e4}button:disabled{opacity:.35}
+#actions{display:flex;gap:6px;align-items:center;justify-content:space-between}
+#hint{font-size:11px;line-height:1.35;color:#e3d6b8;flex:1;padding:0 5px}
+#toast{position:absolute;left:50%;transform:translateX(-50%);top:105px;background:#17251eec;border:1px solid var(--gold);border-radius:12px;padding:9px 13px;font-size:12px;max-width:90%;text-align:center;display:none}
+#panel{position:absolute;left:10px;right:10px;top:105px;max-height:42%;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:13px;display:none;font-size:13px;line-height:1.45}
+#panel h3{margin:0 0 7px;color:var(--gold)}#panel p{margin:5px 0}
+#help{position:absolute;right:10px;top:58px;border-radius:50%;width:36px;height:36px;padding:0;font-size:17px}
+@media(min-width:700px){#bottom{max-width:700px;left:50%;transform:translateX(-50%)}#top{max-width:900px;left:50%;right:auto;width:calc(100% - 24px);transform:translateX(-50%)}}
+</style>
+</head>
+<body>
+<canvas id="renderCanvas"></canvas>
+<div id="top">
+ <div class="stat">🪙 <b id="money">500</b></div>
+ <div class="stat">👥 <b id="pop">50</b></div>
+ <div class="stat">🌾 <b id="food">120</b></div>
+ <div class="stat">🪵 <b id="wood">100</b></div>
+ <div class="stat">🪨 <b id="stone">80</b></div>
+</div>
+<div id="brand"><b>IMPERIUM</b> · La nascita di una civiltà · 0.3 · Modalità test</div>
+<button id="help" aria-label="Aiuto">?</button>
+<div id="toast"></div>
+<div id="panel">
+ <h3 id="panelTitle">Benvenuto, Governatore</h3>
+ <div id="panelText">Esplora la valle con un dito. Usa due dita per zoomare e ruotare. Seleziona un edificio in basso e tocca il terreno per costruirlo. Modalità test attiva: denaro, cibo, legno e pietra illimitati. Puoi concentrarti sulla costruzione senza restare bloccata.</div>
+ <button id="closePanel">Chiudi</button>
+</div>
+<div id="bottom">
+ <div id="tools">
+  <button class="tool active" data-tool="select">👆 Seleziona</button>
+  <button class="tool" data-tool="house">🏠 Abitazione · 20</button>
+  <button class="tool" data-tool="farm">🌾 Campo · 25</button>
+  <button class="tool" data-tool="granary">🏺 Granario · 30</button>
+  <button class="tool" data-tool="well">💧 Pozzo · 20</button>
+  <button class="tool" data-tool="workshop">⚒ Laboratorio · 35</button>
+  <button class="tool" data-tool="road">🛤 Strada · 2/m</button>
+ </div>
+ <div id="actions">
+  <div id="hint">Trascina per esplorare · Tocca per selezionare o costruire</div>
+  <button id="rotate">↻</button>
+  <button id="grid">Griglia</button>
+  <button id="snap">Allineamento</button>
+  <button id="unlimited" class="active">∞ Risorse ON</button>
+  <button id="save">Salva</button>
+  <button id="speed">Ⅱ Pausa</button>
+ </div>
+</div>
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script>
+(()=> {
+const canvas=document.getElementById('renderCanvas');
+if(!window.BABYLON){document.getElementById('panel').style.display='block';document.getElementById('panelText').textContent='Per visualizzare il prototipo serve una connessione Internet per caricare il motore 3D Babylon.js. Ricarica la pagina quando sei online.';return;}
+const B= BABYLON, engine=new B.Engine(canvas,true,{preserveDrawingBuffer:false,stencil:true,antialias:true});
+engine.setHardwareScalingLevel(Math.min(1.35,Math.max(1,window.devicePixelRatio/1.5)));
+const scene=new B.Scene(engine);scene.clearColor=new B.Color4(.62,.75,.78,1);
+const camera=new B.ArcRotateCamera('camera',-Math.PI/2.2,1.05,42,new B.Vector3(0,0,0),scene);
+camera.lowerRadiusLimit=12;camera.upperRadiusLimit=85;camera.lowerBetaLimit=.35;camera.upperBetaLimit=1.48;camera.wheelPrecision=35;camera.panningSensibility=75;camera.attachControl(canvas,true);
+const hemi=new B.HemisphericLight('hemi',new B.Vector3(0,1,0),scene);hemi.intensity=.82;
+const sun=new B.DirectionalLight('sun',new B.Vector3(-.5,-1,.35),scene);sun.position=new B.Vector3(25,40,-20);sun.intensity=1.0;
+function mat(name,color){let m=new B.StandardMaterial(name,scene);m.diffuseColor=B.Color3.FromHexString(color);return m;}
+const sand=mat('sabbia','#c6a66c'), fertile=mat('terra fertile','#8d9560'), water=mat('Nilo','#3c8fa1'), dark=mat('ombra','#5b4632'), mud=mat('mattoni','#a96f48'), roof=mat('tetti','#754a36'), green=mat('colture','#708b45'), stoneMat=mat('pietra','#aaa18b'), roadMat=mat('strada','#9a8057'), white=mat('selezione','#f3d37b');
+const ground=B.MeshBuilder.CreateGround('pianura',{width:100,height:100,subdivisions:40},scene);ground.material=sand;ground.isPickable=true;
+const fertilePatch=B.MeshBuilder.CreateGround('piana fertile',{width:43,height:26},scene);fertilePatch.position.set(-5,.035,1);fertilePatch.material=fertile;fertilePatch.isPickable=false;
+const river=B.MeshBuilder.CreateGround('Nilo',{width:13,height:112},scene);river.position.set(20,.06,0);river.rotation.y=.17;river.material=water;river.isPickable=false;
+function makePalm(x,z,s=1){let trunk=B.MeshBuilder.CreateCylinder('palma tronco',{height:3.4*s,diameterTop:.18*s,diameterBottom:.32*s},scene);trunk.position.set(x,1.7*s,z);trunk.material=dark;for(let i=0;i<6;i++){let leaf=B.MeshBuilder.CreateBox('foglia',{width:2.5*s,height:.12*s,depth:.45*s},scene);leaf.position.set(x,3.35*s,z);leaf.rotation.y=i*Math.PI/3;leaf.rotation.z=.35;leaf.material=green;}}
+for(let i=0;i<24;i++){let x=-42+(i*17%83),z=-44+(i*29%88);if(Math.abs(x-20)>9)makePalm(x,z,.65+(i%4)*.12);}
+for(let i=0;i<12;i++){let rock=B.MeshBuilder.CreateSphere('roccia',{diameter:1.2+(i%3)*.6,segments:5},scene);rock.position.set(-38+(i*13%70),.4,-35+(i*19%72));rock.scaling.y=.55;rock.material=stoneMat;}
+const gridLines=[];let gridOn=false;
+function buildGrid(){for(let i=-45;i<=45;i+=5){for(let z=-45;z<=45;z+=5){let l=B.MeshBuilder.CreateLines('griglia',{points:[new B.Vector3(i,.09,z),new B.Vector3(i,.09,z+5)]},scene);l.color=new B.Color3(.85,.78,.57);gridLines.push(l);}}gridLines.forEach(x=>x.isVisible=false);}
+buildGrid();
+let resources={money:500,food:120,wood:100,stone:80,pop:50},unlimitedResources=true,objects=[],roads=[],selectedTool='select',rotation=0,paused=false,gridVisible=false,snapEnabled=false,roadStart=null,simSeconds=0;
+function ui(){for(let k of ['money','food','wood','stone','pop'])document.getElementById(k).textContent=(unlimitedResources && k!=='pop')?'∞':Math.floor(resources[k]);}
+function toast(t){let e=document.getElementById('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>e.style.display='none',2300);}
+function cost(tool){return {house:{money:20,wood:12},farm:{money:25,wood:5},granary:{money:30,wood:10,stone:5},well:{money:20,stone:12},workshop:{money:35,wood:12,stone:8},road:{money:2}}[tool]||{};}
+function canPay(c){return unlimitedResources || Object.entries(c).every(([k,v])=>resources[k]>=v);}
+function pay(c){if(!unlimitedResources){for(let [k,v] of Object.entries(c))resources[k]-=v;}ui();}
+function footprint(type){return ({house:[2.8,2.5],farm:[5,4],granary:[3.6,3.2],well:[2,2],workshop:[3.6,3.3]})[type]||[2,2];}
+function createBuilding(type,p){
+ let root=new B.TransformNode(type+'-'+objects.length,scene);root.position.copyFrom(p);root.rotation.y=rotation;
+ let base,top;
+ if(type==='house'){base=B.MeshBuilder.CreateBox('casa',{width:2.8,height:1.6,depth:2.5},scene);base.position.y=.8;base.material=mud;top=B.MeshBuilder.CreateCylinder('tetto',{diameterTop:0,diameterBottom:3.5,height:1.15,tessellation:4},scene);top.position.y=2.1;top.rotation.y=Math.PI/4;top.material=roof;}
+ if(type==='granary'){base=B.MeshBuilder.CreateBox('granario',{width:3.6,height:2.5,depth:3.2},scene);base.position.y=1.25;base.material=stoneMat;top=B.MeshBuilder.CreateCylinder('tetto granario',{diameter:3.8,height:.35,tessellation:8},scene);top.position.y=2.7;top.material=roof;}
+ if(type==='farm'){base=B.MeshBuilder.CreateGround('campo',{width:5,height:4},scene);base.position.y=.12;base.material=green;for(let i=0;i<5;i++){let row=B.MeshBuilder.CreateBox('solco',{width:4.6,height:.04,depth:.08},scene);row.position.set(0,.17,-1.5+i*.7);row.material=sand;row.parent=root;}}
+ if(type==='well'){base=B.MeshBuilder.CreateCylinder('pozzo',{diameter:1.8,height:.9,tessellation:12},scene);base.position.y=.45;base.material=stoneMat;top=B.MeshBuilder.CreateCylinder('acqua',{diameter:1.25,height:.08,tessellation:12},scene);top.position.y=.93;top.material=water;}
+ if(type==='workshop'){base=B.MeshBuilder.CreateBox('laboratorio',{width:3.3,height:1.8,depth:3},scene);base.position.y=.9;base.material=mud;top=B.MeshBuilder.CreateBox('tetto laboratorio',{width:3.6,height:.35,depth:3.3},scene);top.position.y=1.98;top.material=roof;}
+ for(let m of [base,top])if(m){m.parent=root;m.isPickable=true;}
+ root.metadata={type,created:Date.now(),width:footprint(type)[0],depth:footprint(type)[1]};objects.push(root);return root;
+}
+function placeAt(point){
+ if(!point)return;
+ let step=snapEnabled?5:1;let p=new B.Vector3(Math.round(point.x/step)*step,0,Math.round(point.z/step)*step);
+ if(Math.abs(p.x)>46||Math.abs(p.z)>46){toast('Fuori dall’area esplorabile del prototipo.');return;}
+ if(selectedTool==='road'){
+  if(!roadStart){roadStart=p;toast('Tocca il punto finale della strada.');return;}
+  let dx=p.x-roadStart.x,dz=p.z-roadStart.z,len=Math.sqrt(dx*dx+dz*dz);
+  if(len<1){roadStart=null;return;}let c=cost('road');if(!canPay({money:Math.ceil(len*2)})){toast('Denaro insufficiente per la strada.');roadStart=null;return;}
+  if(!unlimitedResources)resources.money-=Math.ceil(len*2);let line=B.MeshBuilder.CreateLines('strada',{points:[new B.Vector3(roadStart.x,.13,roadStart.z),new B.Vector3(p.x,.13,p.z)]},scene);line.color=new B.Color3(.48,.37,.24);roads.push(line);roadStart=null;ui();toast('Strada tracciata.');return;
+ }
+ if(selectedTool==='select'){let hit=scene.pick(scene.pointerX,scene.pointerY,m=>m!==ground&&m!==fertilePatch&&m!==river);if(hit&&hit.pickedMesh){let root=hit.pickedMesh.parent; if(root&&root.metadata){document.getElementById('panelTitle').textContent='Edificio: '+root.metadata.type;document.getElementById('panelText').textContent='Struttura costruita nella colonia. Nella versione successiva questa scheda mostrerà lavoratori, produzione, costi, stato e collegamenti.';document.getElementById('panel').style.display='block';}else toast('Territorio naturale: scegli un edificio da costruire.');}return;}
+ let c=cost(selectedTool);if(!canPay(c)){toast('Risorse insufficienti. Raccogliere risorse sarà una delle prossime meccaniche.');return;}
+ let [w,d]=footprint(selectedTool);let overlaps=objects.some(o=>Math.abs(o.position.x-p.x)<(w+(o.metadata.width||2))/2+.65 && Math.abs(o.position.z-p.z)<(d+(o.metadata.depth||2))/2+.65);if(overlaps){toast('Spazio insufficiente: l’ingombro dell’edificio si sovrappone a un’altra struttura.');return;}
+ if(Math.abs(p.x-20)<7.5){toast('Terreno non edificabile: fascia del Nilo.');return;}
+ pay(c);createBuilding(selectedTool,p);toast('Edificio collocato. Il cantiere è stato avviato.');}
+scene.onPointerObservable.add((info)=>{if(info.type===B.PointerEventTypes.POINTERPICK){let ev=info.event;if(ev.button===0||ev.pointerType==='touch'){if(selectedTool==='select'){placeAt(new B.Vector3(0,0,0));}else{let pick=scene.pick(scene.pointerX,scene.pointerY,m=>m===ground||m===fertilePatch);if(pick&&pick.hit)placeAt(pick.pickedPoint);}}}});
+document.querySelectorAll('.tool').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tool').forEach(x=>x.classList.remove('active'));b.classList.add('active');selectedTool=b.dataset.tool;roadStart=null;document.getElementById('hint').textContent=selectedTool==='select'?'Tocca un edificio per ispezionarlo.':selectedTool==='road'?'Tocca due punti del terreno per tracciare una strada.':'Tocca il terreno per posizionare: '+selectedTool+'.';}));
+document.getElementById('rotate').onclick=()=>{rotation+=Math.PI/4;toast('Orientamento edificio aggiornato.');};
+document.getElementById('grid').onclick=()=>{gridVisible=!gridVisible;gridLines.forEach(x=>x.isVisible=gridVisible);document.getElementById('grid').classList.toggle('active',gridVisible);};
+document.getElementById('snap').onclick=()=>{snapEnabled=!snapEnabled;document.getElementById('snap').classList.toggle('active',snapEnabled);toast(snapEnabled?'Allineamento a passi di 5 metri attivo.':'Posizionamento libero attivo.');};
+document.getElementById('unlimited').onclick=()=>{unlimitedResources=!unlimitedResources;document.getElementById('unlimited').textContent=unlimitedResources?'∞ Risorse ON':'∞ Risorse OFF';document.getElementById('unlimited').classList.toggle('active',unlimitedResources);ui();toast(unlimitedResources?'Modalità test: risorse illimitate attive.':'Modalità normale: i costi vengono applicati.');};
+document.getElementById('speed').onclick=()=>{paused=!paused;document.getElementById('speed').textContent=paused?'▶ Riprendi':'Ⅱ Pausa';toast(paused?'Simulazione in pausa.':'Simulazione ripresa.');};
+document.getElementById('save').onclick=()=>{let data={version:3,resources,unlimitedResources,buildings:objects.map(o=>({type:o.metadata.type,x:o.position.x,z:o.position.z,rotation:o.rotation.y})),roads:roads.map(r=>r.getVerticesData(B.VertexBuffer.PositionKind))};try{localStorage.setItem('imperium_prototype_save',JSON.stringify(data));toast('Salvataggio locale completato su questo browser.');}catch(e){toast('Il browser non ha consentito il salvataggio.');}};
+document.getElementById('help').onclick=()=>{document.getElementById('panelTitle').textContent='Come giocare';document.getElementById('panelText').innerHTML='Trascina un dito per ruotare la visuale. Usa due dita per zoom e spostamento. Scegli un edificio e tocca il terreno. Modalità test: risorse illimitate attive dallinizio; usa il pulsante “Risorse ON/OFF” per tornare ai costi normali. Gli ingombri impediscono sovrapposizioni e la fascia del Nilo non è edificabile. “Allineamento” attiva una griglia di posa a passi di 5 metri; disattivandolo torni al posizionamento libero. Per una strada tocca due punti. Salva conserva edifici e strade in questo browser.';document.getElementById('panel').style.display='block';};
+document.getElementById('closePanel').onclick=()=>document.getElementById('panel').style.display='none';
+try{let saved=JSON.parse(localStorage.getItem('imperium_prototype_save')||'null');if(saved){resources=saved.resources||resources;unlimitedResources=saved.unlimitedResources!==undefined?saved.unlimitedResources:true;document.getElementById('unlimited').textContent=unlimitedResources?'∞ Risorse ON':'∞ Risorse OFF';document.getElementById('unlimited').classList.toggle('active',unlimitedResources);ui();(saved.buildings||[]).forEach(b=>{rotation=b.rotation||0;let obj=createBuilding(b.type,new B.Vector3(b.x,0,b.z));obj.rotation.y=rotation;});(saved.roads||[]).forEach(vertices=>{if(vertices&&vertices.length>=6){let pts=[];for(let i=0;i<vertices.length;i+=3)pts.push(new B.Vector3(vertices[i],vertices[i+1],vertices[i+2]));let line=B.MeshBuilder.CreateLines('strada salvata',{points:pts},scene);line.color=new B.Color3(.48,.37,.24);roads.push(line);}});toast('Salvataggio precedente caricato.');}}catch(e){}
+ui();
+engine.runRenderLoop(()=>{if(!paused && !unlimitedResources){simSeconds+=engine.getDeltaTime()/1000;if(simSeconds>30){simSeconds=0;resources.food=Math.max(0,resources.food-1);ui();}}scene.render();});
+window.addEventListener('resize',()=>engine.resize());
+})();
+</script>
+</body></html>
